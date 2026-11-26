@@ -8,7 +8,7 @@ from strawberry.fastapi import BaseContext, GraphQLRouter
 from strawberry.types import Info
 
 from db import get_db
-from models import Course
+from models import Course, Enrollment, Student
 
 
 class Context(BaseContext):
@@ -32,6 +32,33 @@ class CourseType:
     level: str
 
 
+@strawberry.type(name="Enrollment")
+class EnrollmentType:
+    id: strawberry.ID
+    course_id: strawberry.ID
+    student_id: int
+
+    @strawberry.field
+    async def course(self, info: Info) -> CourseType | None:
+        return info.context.db.get(Course, self.course_id)
+
+    @strawberry.field
+    async def student(self, info: Info) -> "StudentType | None":
+        return info.context.db.get(Student, self.student_id)
+
+
+@strawberry.type(name="Student")
+class StudentType:
+    id: int
+    name: str
+    email: str
+
+    @strawberry.field
+    async def enrollments(self, info: Info) -> list[EnrollmentType]:
+        stmt = select(Enrollment).where(Enrollment.student_id == self.id)
+        return info.context.db.scalars(stmt).all()
+
+
 @strawberry.type
 class Query:
     @strawberry.field
@@ -46,6 +73,10 @@ class Query:
     @strawberry.field
     def course(self, info: Info, id: strawberry.ID) -> CourseType | None:
         return info.context.db.get(Course, id)
+
+    @strawberry.field
+    def student(self, info: Info, id: int) -> StudentType | None:
+        return info.context.db.get(Student, id)
 
 
 schema = strawberry.Schema(query=Query)
