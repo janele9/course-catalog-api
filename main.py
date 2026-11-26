@@ -32,9 +32,9 @@ SessionDep = Annotated[Session, Depends(get_db)]
 
 @app.middleware("http")
 async def count_sql(request: Request, call_next):
-    counter.reset()
+    counter.counter.count = 0  # Сбрасываем перед запросом
     response = await call_next(request)
-    response.headers["X-SQL-Queries"] = str(counter.total())
+    response.headers["X-SQL-Queries"] = str(counter.counter.count)
     return response
 
 app.include_router(graphql_app, prefix="/graphql")

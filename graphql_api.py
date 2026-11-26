@@ -4,6 +4,7 @@ import strawberry
 from fastapi import Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from strawberry.dataloader import DataLoader
 from strawberry.fastapi import BaseContext, GraphQLRouter
 from strawberry.types import Info
 
@@ -16,6 +17,31 @@ class Context(BaseContext):
     def __init__(self, db: Session):
         super().__init__()
         self.db = db
+        # Загрузчики для устранения N+1
+        self.course_loader = DataLoader(load_fn=self.load_courses)
+        self.student_loader = DataLoader(load_fn=self.load_students)
+        self.enrollments_by_student_loader = DataLoader(
+            load_fn=self.load_enrollments_by_student
+        )
+
+    async def load_courses(self, keys: list[str]) -> list[Course | None]:
+        stmt = select(Course).where(Course.id.in_(keys))
+        rows = {c.id: c for c in self.db.scalars(stmt).all()}
+        return [rows.get(k) for k in keys]
+
+    async def load_students(self, keys: list[int]) -> list[Student | None]:
+        stmt = select(Student).where(Student.id.in_(keys))
+        rows = {s.id: s for s in self.db.scalars(stmt).all()}
+        return [rows.get(k) for k in keys]
+
+    async def load_enrollments_by_student(
+        self, keys: list[int]
+    ) -> list[list[Enrollment]]:
+        stmt = select(Enrollment).where(Enrollment.student_id.in_(keys))
+        grouped: dict[int, list[Enrollment]] = {k: [] for k in keys}
+        for e in self.db.scalars(stmt).all():
+            grouped[e.student_id].append(e)
+        return [grouped[k] for k in keys]
 
 
 def get_context(db: Annotated[Session, Depends(get_db)]) -> Context:
@@ -41,11 +67,11 @@ class EnrollmentType:
 
     @strawberry.field
     async def course(self, info: Info) -> CourseType | None:
-        return info.context.db.get(Course, self.course_id)
+        return await info.context.course_loader.load(self.course_id)
 
     @strawberry.field
     async def student(self, info: Info) -> "StudentType | None":
-        return info.context.db.get(Student, self.student_id)
+        return await info.context.student_loader.load(self.student_id)
 
 
 @strawberry.type(name="Student")
@@ -56,8 +82,7 @@ class StudentType:
 
     @strawberry.field
     async def enrollments(self, info: Info) -> list[EnrollmentType]:
-        stmt = select(Enrollment).where(Enrollment.student_id == self.id)
-        return info.context.db.scalars(stmt).all()
+        return await info.context.enrollments_by_student_loader.load(self.id)
 
 
 @strawberry.type
