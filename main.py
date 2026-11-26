@@ -1,4 +1,6 @@
 from typing import Annotated
+from fastapi import Depends, FastAPI, Request
+import counter
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -27,6 +29,13 @@ app.add_middleware(
 )
 
 SessionDep = Annotated[Session, Depends(get_db)]
+
+@app.middleware("http")
+async def count_sql(request: Request, call_next):
+    counter.reset()
+    response = await call_next(request)
+    response.headers["X-SQL-Queries"] = str(counter.total())
+    return response
 
 app.include_router(graphql_app, prefix="/graphql")
 
