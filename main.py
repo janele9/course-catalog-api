@@ -46,19 +46,24 @@ async def graphql_protection(request: Request, call_next):
     if request.url.path == "/graphql" and request.method == "POST":
         body = await request.body()
         if body:
-            text = body.decode("utf-8")
-            # 1. Защита от слишком больших запросов
-            if len(text) > 2000:
-                return JSONResponse({"errors": [{"message": "Query is too long"}]}, status_code=400)
-            
-            # 2. Защита от глубокой вложенности
-            if text.count("{") > 5:
-                return JSONResponse({"errors": [{"message": "Query is too deep"}]}, status_code=400)
-            
-            # 3. Защита от большого количества алиасов
-            aliases = re.findall(r'\b[a-zA-Z0-9_]+\s*:', text)
-            if len(aliases) > 10:
-                return JSONResponse({"errors": [{"message": "Too many aliases"}]}, status_code=400)
+            try:
+                data = json.loads(body)
+                query_text = data.get("query", "")
+                
+                # 1. Защита от слишком больших запросов
+                if len(query_text) > 2000:
+                    return JSONResponse({"errors": [{"message": "Query is too long"}]}, status_code=400)
+                
+                # 2. Защита от глубокой вложенности (считаем только в тексте запроса)
+                if query_text.count("{") > 5:
+                    return JSONResponse({"errors": [{"message": "Query is too deep"}]}, status_code=400)
+                
+                # 3. Защита от большого количества алиасов
+                aliases = re.findall(r'\b[a-zA-Z0-9_]+\s*:', query_text)
+                if len(aliases) > 10:
+                    return JSONResponse({"errors": [{"message": "Too many aliases"}]}, status_code=400)
+            except json.JSONDecodeError:
+                pass
     
     return await call_next(request)
 
