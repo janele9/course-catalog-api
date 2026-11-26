@@ -1,12 +1,14 @@
 from typing import Annotated
-from fastapi import Depends, FastAPI, Request
-import counter
+import json
+import re
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+import counter
 import problem
 import services
 from db import get_db
@@ -30,14 +32,35 @@ app.add_middleware(
 
 SessionDep = Annotated[Session, Depends(get_db)]
 
+app.include_router(graphql_app, prefix="/graphql")
+
 @app.middleware("http")
 async def count_sql(request: Request, call_next):
-    counter.counter.count = 0  # Сбрасываем перед запросом
+    counter.counter.count = 0
     response = await call_next(request)
     response.headers["X-SQL-Queries"] = str(counter.counter.count)
     return response
 
-app.include_router(graphql_app, prefix="/graphql")
+@app.middleware("http")
+async def graphql_protection(request: Request, call_next):
+    if request.url.path == "/graphql" and request.method == "POST":
+        body = await request.body()
+        if body:
+            text = body.decode("utf-8")
+            # 1. Защита от слишком больших запросов
+            if len(text) > 2000:
+                return JSONResponse({"errors": [{"message": "Query is too long"}]}, status_code=400)
+            
+            # 2. Защита от глубокой вложенности
+            if text.count("{") > 5:
+                return JSONResponse({"errors": [{"message": "Query is too deep"}]}, status_code=400)
+            
+            # 3. Защита от большого количества алиасов
+            aliases = re.findall(r'\b[a-zA-Z0-9_]+\s*:', text)
+            if len(aliases) > 10:
+                return JSONResponse({"errors": [{"message": "Too many aliases"}]}, status_code=400)
+    
+    return await call_next(request)
 
 
 def pagination(page: int = 1, page_size: int = 20):

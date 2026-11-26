@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from strawberry.dataloader import DataLoader
 from strawberry.fastapi import BaseContext, GraphQLRouter
 from strawberry.types import Info
+from strawberry.extensions import QueryDepthLimiter
 
 import services
 from db import get_db
@@ -17,7 +18,6 @@ class Context(BaseContext):
     def __init__(self, db: Session):
         super().__init__()
         self.db = db
-        # Загрузчики для устранения N+1
         self.course_loader = DataLoader(load_fn=self.load_courses)
         self.student_loader = DataLoader(load_fn=self.load_students)
         self.enrollments_by_student_loader = DataLoader(
@@ -148,5 +148,10 @@ class Mutation:
         return LikeResult(course=course)
 
 
-schema = strawberry.Schema(query=Query, mutation=Mutation)
+
+
+schema = strawberry.Schema(
+    query=Query,
+    mutation=Mutation,
+)
 graphql_app = GraphQLRouter(schema, context_getter=get_context)
